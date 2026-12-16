@@ -97,19 +97,6 @@ task align_reads {
 
 }
 
-task make_bigwig {
-    input {
-        File bam
-    }
-
-    command <<<
-
-
-
-    >>>
-}
-
-
 ##Variant Calling ##
 #############################################
 
@@ -245,10 +232,75 @@ task Apply_BQSR {
     }
 }
 
-task Mutect2 {
+
+##Germline short variant discovery##
+##HaplotypeCaller is run in GVCF mode so samples sequenced later can be added
+##to the cohort and genotyped together without calling the old ones again.
+task HaplotypeCaller {
     input {
-        File refgenome
-        Array[File] bams
+        String refgenome
+        File bam
         String outdir
+        String name
+        File? intervals
+    }
+
+    command <<<
+
+        [ -d ~{outdir}/gvcf ] || mkdir ~{outdir}/gvcf
+
+        gatk HaplotypeCaller -R ~{refgenome} -I ~{bam} -ERC GVCF \
+        ~{if defined(intervals) then "-L " + intervals else ""} \
+        -O ~{outdir}/gvcf/~{name}.g.vcf.gz
+
+    >>>
+
+    output {
+        File gvcf = outdir + "/gvcf/" + name + ".g.vcf.gz"
+        File gvcf_index = outdir + "/gvcf/" + name + ".g.vcf.gz.tbi"
+    }
+
+    meta {
+        description: "Calls germline variants for one sample into a gvcf."
+        author: "Mohammed Alhusayan"
+    }
+}
+
+
+task GenotypeGVCFs {
+    input {
+        String refgenome
+        Array[File] gvcfs
+        Array[File] gvcf_indexes
+        String outdir
+        String cohort
+        File? intervals
+    }
+
+    command <<<
+
+        [ -d ~{outdir}/vcf ] || mkdir ~{outdir}/vcf
+
+        gatk CombineGVCFs -R ~{refgenome} ~{sep=" " prefix("-V ", gvcfs)} \
+        -O ~{outdir}/vcf/~{cohort}.g.vcf.gz
+
+        gatk GenotypeGVCFs -R ~{refgenome} -V ~{outdir}/vcf/~{cohort}.g.vcf.gz \
+        ~{if defined(intervals) then "-L " + intervals else ""} \
+        -O ~{outdir}/vcf/~{cohort}.vcf.gz
+
+    >>>
+
+    parameter_meta {
+        gvcf_indexes: "Not used in the command, declared so the engine keeps the indexes next to the gvcfs."
+    }
+
+    output {
+        File cohort_gvcf = outdir + "/vcf/" + cohort + ".g.vcf.gz"
+        File vcf = outdir + "/vcf/" + cohort + ".vcf.gz"
+    }
+
+    meta {
+        description: "Joint genotypes the per-sample gvcfs."
+        author: "Mohammed Alhusayan"
     }
 }
