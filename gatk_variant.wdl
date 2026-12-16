@@ -1,6 +1,6 @@
 version 1.0
 
-import "../tasks.wdl" as tsk
+import "lib/tasks.wdl" as tsk
 
 workflow variant_calling {
     input {
@@ -12,6 +12,8 @@ workflow variant_calling {
         File snps
         File snpsIndex
         File indelIndex
+        String cohort = "cohort"
+        File? intervals
 
         Array[Pair[Int,String]] zipped = zip(range(length(fastq_dirs)),fastq_dirs)
     }
@@ -49,6 +51,21 @@ workflow variant_calling {
             input: recalibration_table=BQSR.recalibration_table, bam = add_rg.ann_bam,outdir=outdir,name=name
         }
 
+        call tsk.HaplotypeCaller as call_variants {
+            input: refgenome=refgenome, bam=Apply_BQSR.recal_bam, outdir=outdir, name=name, intervals=intervals
+        }
+
+    }
+
+    call tsk.GenotypeGVCFs as genotype {
+        input: refgenome=refgenome, gvcfs=call_variants.gvcf, gvcf_indexes=call_variants.gvcf_index,
+        outdir=outdir, cohort=cohort, intervals=intervals
+    }
+
+    output {
+        Array[File] recalibrated_bams = Apply_BQSR.recal_bam
+        Array[File] gvcfs = call_variants.gvcf
+        File cohort_vcf = genotype.vcf
     }
 }
 

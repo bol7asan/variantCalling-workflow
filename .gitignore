@@ -1,0 +1,6 @@
+_LAST
+cromwell-executions
+cromwell-workflow-logs
+*.log
+my_run*.json
+._*
